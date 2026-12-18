@@ -24,8 +24,16 @@ import {
 const binaryHash =
   "079eabdc95281c62b4daf7f431124dff53caf5d11ccbe1f8715b2b2f56a4daf2";
 export function configKey(binary: Buffer): Buffer {
-  if (createHash("sha256").update(binary).digest("hex") !== binaryHash)
-    fail("NATIVE_BINARY_CHANGED");
+  if (createHash("sha256").update(binary).digest("hex") !== binaryHash) {
+    if (!process.env.AICAT_WECOM_ALLOW_UNVERIFIED) fail("NATIVE_BINARY_CHANGED");
+    // 已通过 AICAT_WECOM_ALLOW_UNVERIFIED 放行二进制哈希校验。注意：下面提取配置密钥
+    // 用的虚拟地址 (va) 只针对 5.0.13.95049 验证过，其他版本的二进制里该地址多半指向
+    // 别的数据，解出来的密钥是错的，decryptConfig 会抛 JSON 解析错误或命中
+    // VID_NOT_CURRENT_OWN_ACCOUNT。要支持新版本，需要重新逆向出该版本的 va。
+    process.stderr.write(
+      "aicat-wecom-local: 企业微信二进制与已验证版本不一致，已放行哈希校验（配置密钥地址未针对该版本验证）。\n",
+    );
+  }
   let position = 32;
   const va = 0x10b6c63c9n;
   for (let i = 0; i < binary.readUInt32LE(16); i++) {
@@ -123,10 +131,12 @@ export function loadContext(
     const version = Buffer.from(
       info.CFBundleShortVersionString + "." + info.CFBundleVersion,
     );
-    if (
-      version.toString() !== "5.0.13.95049" ||
-      typeof info.IsGovVersion !== "boolean"
-    )
+    const current = version.toString();
+    const versionAllowed =
+      current === "5.0.13.95049" ||
+      current === process.env.AICAT_WECOM_CLIENT_VERSION ||
+      !!process.env.AICAT_WECOM_ALLOW_UNVERIFIED;
+    if (!versionAllowed || typeof info.IsGovVersion !== "boolean")
       fail("VID_CLIENT_VERSION_CHANGED");
     if (
       json(stable(join(profiles, "setting.json"))).CurrentProfile !== selection

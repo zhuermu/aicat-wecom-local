@@ -9,8 +9,10 @@ export function windowsContext(profile: ReturnType<typeof loadProfile>, onStage:
   const script = `$ErrorActionPreference='Stop';[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$paths=@(Get-Process WXWork|Select-Object -ExpandProperty Path -Unique);if($paths.Count -ne 1){throw 'Client not running'};$info=Get-Item -LiteralPath $paths[0];@{path=$info.FullName;version=$info.VersionInfo.ProductVersion}|ConvertTo-Json -Compress`;
   const executable = join(process.env.SystemRoot || "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe");
   const client = JSON.parse(execFileSync(executable, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {encoding:"utf8", windowsHide:true, timeout:15000, maxBuffer:MAX}));
-  if (client.version !== "5.0.16.6016") fail("VID_CLIENT_VERSION_CHANGED");
-  if (createHash("sha256").update(stable(client.path,512*1024*1024)).digest("hex") !== "f465a28e8bb0090b12632e2778b2b72995d4bab8efae5e101666ca1aa9ad752c") fail("NATIVE_BINARY_CHANGED");
+  const versionAllowed = client.version === "5.0.16.6016" || client.version === process.env.AICAT_WECOM_CLIENT_VERSION || !!process.env.AICAT_WECOM_ALLOW_UNVERIFIED;
+  if (!versionAllowed) fail("VID_CLIENT_VERSION_CHANGED");
+  // Windows 的 Config.cfg 是明文 JSON，不从二进制里取密钥，所以放行哈希校验后版本检查即足够。
+  if (createHash("sha256").update(stable(client.path,512*1024*1024)).digest("hex") !== "f465a28e8bb0090b12632e2778b2b72995d4bab8efae5e101666ca1aa9ad752c" && !process.env.AICAT_WECOM_ALLOW_UNVERIFIED) fail("NATIVE_BINARY_CHANGED");
   onStage("ACCOUNT_CONFIG");
   const account = JSON.parse(stable(join(profile.data,String(profile.vid),"Config.cfg")).toString("utf8")).config;
   if (String(account.LoginUserGlobalId) !== String(profile.gid) || String(account.LoginCompanyId) !== String(profile.corpid)) fail("VID_NOT_CURRENT_OWN_ACCOUNT");
